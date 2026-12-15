@@ -3,7 +3,7 @@ import { RotateCw } from 'lucide-react'
 
 type CardProps = { title: string; icon: ReactNode; children: ReactNode }
 
-export function Card({ title, icon, children }: CardProps) {
+export function Card({ title, icon, children }: CardProps): ReactNode {
   const headingId = `${title.toLowerCase().replaceAll(' ', '-')}-heading`
   return (
     <section
@@ -22,7 +22,7 @@ export function Card({ title, icon, children }: CardProps) {
   )
 }
 
-export function Skeleton({ label, lines = 3 }: { label: string; lines?: number }) {
+export function Skeleton({ label, lines = 3 }: { label: string; lines?: number }): ReactNode {
   return (
     <div role="status" aria-label={label} className="space-y-2">
       {Array.from({ length: lines }, (_, index) => (
@@ -36,13 +36,13 @@ export function Skeleton({ label, lines = 3 }: { label: string; lines?: number }
   )
 }
 
-export function Muted({ children }: { children: ReactNode }) {
+export function Muted({ children }: { children: ReactNode }): ReactNode {
   return <p className="text-sm text-slate-500">{children}</p>
 }
 
 type FailedProps = { message: string; onRetry: () => Promise<void> }
 
-export function Failed({ message, onRetry }: FailedProps) {
+export function Failed({ message, onRetry }: FailedProps): ReactNode {
   const [isRetrying, setIsRetrying] = useState(false)
 
   const retry = async () => {
@@ -70,7 +70,7 @@ export function Failed({ message, onRetry }: FailedProps) {
   )
 }
 
-export function RefBadge({ refNumber }: { refNumber: number }) {
+export function RefBadge({ refNumber }: { refNumber: number }): ReactNode {
   return (
     <span className="inline-flex min-w-6 items-center justify-center rounded bg-sky-100 px-1.5 text-xs font-semibold text-sky-800">
       {refNumber}

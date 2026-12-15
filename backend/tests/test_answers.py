@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -11,6 +12,8 @@ from app.main import app
 from app.studies import ensure_article_indexes
 from app.trials import TrialsResult
 from tests.conftest import FakeSummarizer, FakeTrials, article
+
+ApiClient = tuple[httpx.AsyncClient, FakeSummarizer]
 
 
 class StudiesCheckingSummarizer(FakeSummarizer):
@@ -103,7 +106,7 @@ async def test_failed_bottom_line_retry_succeeds(seeded: AsyncDatabase) -> None:
 
 
 @pytest.fixture
-async def api(seeded: AsyncDatabase):
+async def api(seeded: AsyncDatabase) -> AsyncIterator[ApiClient]:
     summarizer = FakeSummarizer()
     app.state.db = seeded
     app.state.summarizer = summarizer
@@ -113,7 +116,9 @@ async def api(seeded: AsyncDatabase):
         yield client, summarizer
 
 
-async def test_second_retry_while_pending_gets_409_and_runs_nothing(api, seeded: AsyncDatabase) -> None:
+async def test_second_retry_while_pending_gets_409_and_runs_nothing(
+    api: ApiClient, seeded: AsyncDatabase
+) -> None:
     client, summarizer = api
     object_id = await answers.create_answer(seeded, "Does temozolomide improve survival?", "glioblastoma")
 
@@ -125,7 +130,7 @@ async def test_second_retry_while_pending_gets_409_and_runs_nothing(api, seeded:
     assert answers.running_tasks() == []
 
 
-async def test_double_retry_starts_one_rebuild(api, seeded: AsyncDatabase) -> None:
+async def test_double_retry_starts_one_rebuild(api: ApiClient, seeded: AsyncDatabase) -> None:
     client, summarizer = api
     object_id = await answers.create_answer(seeded, "Does temozolomide improve survival?", "glioblastoma")
     await answers.recover_interrupted(seeded)
@@ -139,7 +144,7 @@ async def test_double_retry_starts_one_rebuild(api, seeded: AsyncDatabase) -> No
     assert len(summarizer.calls) == 1
 
 
-async def test_ask_question_routes(api) -> None:
+async def test_ask_question_routes(api: ApiClient) -> None:
     client, _ = api
     response = await client.post("/api/questions", json={"question": "What helps with headaches?"})
     assert response.status_code == 422
@@ -203,7 +208,7 @@ async def test_trials_retry_reruns_only_trials(seeded: AsyncDatabase) -> None:
     assert len(summarizer.calls) == 1 and len(trials.calls) == 1
 
 
-async def test_double_trials_retry_starts_one_fetch(api, seeded: AsyncDatabase) -> None:
+async def test_double_trials_retry_starts_one_fetch(api: ApiClient, seeded: AsyncDatabase) -> None:
     client, _ = api
     app.state.trials = FakeTrials(delay=0.2)
     object_id = await answers.create_answer(seeded, "Does temozolomide improve survival?", "glioblastoma")
@@ -250,7 +255,7 @@ async def test_third_question_retrieves_with_first_and_latest_question(
     assert [entry.id for entry in answer.thread] == [str(first), str(second), str(third)]
 
 
-async def test_follow_up_route_inherits_topic_and_filters(api, seeded: AsyncDatabase) -> None:
+async def test_follow_up_route_inherits_topic_and_filters(api: ApiClient, seeded: AsyncDatabase) -> None:
     client, _ = api
     response = await client.post(
         "/api/questions",
@@ -271,7 +276,7 @@ async def test_follow_up_route_inherits_topic_and_filters(api, seeded: AsyncData
     assert missing.status_code == 404
 
 
-async def test_history_lists_newest_first_with_overall_status(api, seeded: AsyncDatabase) -> None:
+async def test_history_lists_newest_first_with_overall_status(api: ApiClient, seeded: AsyncDatabase) -> None:
     client, _ = api
     ids = []
     for question in ("Temozolomide survival in GBM?", "Temozolomide toxicity in GBM?", "Radiotherapy in GBM?"):

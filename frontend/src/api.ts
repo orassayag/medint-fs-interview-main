@@ -1,4 +1,4 @@
-export const TOPICS = ['glioblastoma', 'type 2 diabetes', 'heart failure', 'sepsis'] as const
+const TOPICS = ['glioblastoma', 'type 2 diabetes', 'heart failure', 'sepsis'] as const
 export type Topic = (typeof TOPICS)[number]
 
 export type BlockStatus = 'pending' | 'ready' | 'failed' | 'empty'
@@ -26,7 +26,7 @@ export type Filters = {
 
 export const NO_FILTERS: Filters = { year_from: null, year_to: null, study_types: [] }
 
-export const TRIALS_MAX_AGE_MS = 24 * 60 * 60 * 1000
+const TRIALS_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 export type Study = {
   ref: number
@@ -107,7 +107,7 @@ export type HistoryItem = {
   is_follow_up: boolean
 }
 
-export type AskOptions = { topic?: Topic; filters?: Filters; parentId?: string }
+type AskOptions = { topic?: Topic; filters?: Filters; parentId?: string }
 
 export class TopicRequiredError extends Error {
   readonly topics: Topic[]
@@ -188,7 +188,7 @@ export async function retryBlock(id: string, block: RetryBlock): Promise<void> {
   }
 }
 
-export async function listHistory(limit = 20): Promise<HistoryItem[]> {
+export async function listHistory(limit: number = 20): Promise<HistoryItem[]> {
   const response = await fetch(`/api/questions?limit=${limit}`)
   if (!response.ok) return failWith(response, 'Could not load the history.')
   return (await response.json()) as HistoryItem[]

@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { Lightbulb } from 'lucide-react'
 import type { BottomLineBlock } from '../api.ts'
 import { Card, Failed, Muted, RefBadge, Skeleton } from './Card.tsx'
@@ -23,7 +23,7 @@ function WithCitations({ text }: { text: string }) {
   )
 }
 
-export function BottomLineCard({ block, isFiltered = false, onRetry }: Props) {
+export function BottomLineCard({ block, isFiltered = false, onRetry }: Props): ReactNode {
   return (
     <Card title="Bottom line" icon={<Lightbulb aria-hidden className="size-4" />}>
       {block.status === 'pending' && <Skeleton label="Writing the bottom line" />}

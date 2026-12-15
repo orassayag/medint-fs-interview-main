@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { CornerDownRight, History } from 'lucide-react'
 import { listHistory, type HistoryItem, type OverallStatus } from '../api.ts'
 import { Muted, Skeleton } from './Card.tsx'
@@ -13,7 +13,7 @@ const STATUS_STYLES: Record<OverallStatus, { label: string; className: string }>
 
 const askedFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function HistoryList({ currentId, reloadKey, onOpen }: Props) {
+export function HistoryList({ currentId, reloadKey, onOpen }: Props): ReactNode {
   const [items, setItems] = useState<HistoryItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Loader2, Send } from 'lucide-react'
 import {
   askQuestion,
@@ -78,7 +78,7 @@ function FilterRow({ filters, onChange }: { filters: Filters; onChange: (filters
   )
 }
 
-export function QuestionForm({ onAsked, parentId }: Props) {
+export function QuestionForm({ onAsked, parentId }: Props): ReactNode {
   const isFollowUp = parentId !== undefined
   const [question, setQuestion] = useState('')
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)

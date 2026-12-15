@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Stethoscope } from 'lucide-react'
 import { isTerminal, needsTrialsRefresh, retryBlock, type RetryBlock } from './api.ts'
 import { AnswerView } from './components/AnswerView.tsx'
@@ -11,7 +11,7 @@ function idFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get('q')
 }
 
-function App() {
+function App(): ReactNode {
   const [answerId, setAnswerId] = useState<string | null>(idFromUrl)
   const [askedCount, setAskedCount] = useState(0)
   const [retryError, setRetryError] = useState<string | null>(null)

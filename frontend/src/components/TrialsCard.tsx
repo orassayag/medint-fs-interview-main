@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ExternalLink, FlaskConical, RefreshCw, TriangleAlert } from 'lucide-react'
 import type { Trial, TrialsBlock } from '../api.ts'
 import { Card, Failed, Muted, Skeleton } from './Card.tsx'
@@ -87,7 +87,7 @@ function TrialList({ block }: { block: TrialsBlock }) {
   )
 }
 
-export function TrialsCard({ block, onRetry }: Props) {
+export function TrialsCard({ block, onRetry }: Props): ReactNode {
   const hasItems = block.items.length > 0
   return (
     <Card title="Clinical trials" icon={<FlaskConical aria-hidden className="size-4" />}>

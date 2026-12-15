@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { CornerDownRight, SlidersHorizontal } from 'lucide-react'
 import { hasFilters, type Answer, type Filters, type RetryBlock, type ThreadEntry } from '../api.ts'
 import { BottomLineCard } from './BottomLineCard.tsx'
@@ -55,7 +56,7 @@ function Thread({ entries, currentId, onOpen }: { entries: ThreadEntry[]; curren
   )
 }
 
-export function AnswerView({ answer, onRetry, onOpen, onAsked }: Props) {
+export function AnswerView({ answer, onRetry, onOpen, onAsked }: Props): ReactNode {
   const isFiltered = hasFilters(answer.filters)
   return (
     <div className="space-y-4">

@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react'
 import { BookOpen, ExternalLink } from 'lucide-react'
 import type { StudiesBlock } from '../api.ts'
 import { Card, Failed, Muted, RefBadge, Skeleton } from './Card.tsx'
 
 type Props = { block: StudiesBlock; isFiltered?: boolean; onRetry: () => Promise<void> }
 
-export function StudiesCard({ block, isFiltered = false, onRetry }: Props) {
+export function StudiesCard({ block, isFiltered = false, onRetry }: Props): ReactNode {
   return (
     <Card title="Studies" icon={<BookOpen aria-hidden className="size-4" />}>
       {block.status === 'pending' && <Skeleton label="Finding studies" lines={5} />}

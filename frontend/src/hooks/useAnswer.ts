@@ -4,8 +4,9 @@ import { ApiError, getAnswer, isTerminal, type Answer } from '../api.ts'
 export const POLL_INTERVAL_MS = 1500
 
 type Loaded = { id: string; answer: Answer | null; error: string | null }
+type AnswerState = { answer: Answer | null; error: string | null; refresh: () => void }
 
-export function useAnswer(id: string | null) {
+export function useAnswer(id: string | null): AnswerState {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [generation, setGeneration] = useState(0)
 
