@@ -46,6 +46,7 @@ function App(): ReactNode {
   }
 
   const onAsked = (id: string) => {
+    trialsCheckedIds.current.add(id)
     setAskedCount((count) => count + 1)
     openAnswer(id)
   }

@@ -35,7 +35,10 @@ npm run build                        # tsc -b && vite build (type-check)
 npm run lint                         # oxlint
 ```
 
-No test runner is set up yet in either app.
+Tests:
+- backend: `python -m pytest` (from `backend/`, needs MongoDB up; uses db `medint_test`).
+- frontend unit: `npm test` (vitest, `src/**/*.test.ts(x)`).
+- end-to-end: `npm run test:e2e` (from `frontend/`; first time `npm run test:e2e:install`). Playwright starts `backend/e2e_server.py` on :8001 and Vite on :5174, so it runs beside the dev servers. `e2e_server.py` is the real app on db `medint_e2e` (articles copied from `medint`) with Claude and the trials registry faked and steered per test via `/api/__e2e/*` — no API spend. Needs `docker compose up -d` and `backend/.venv`.
 
 ## Architecture
 

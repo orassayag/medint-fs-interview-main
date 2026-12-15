@@ -54,6 +54,23 @@ describe('QuestionForm', () => {
     expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled()
   })
 
+  it('offers only the conditions the question mentioned when it named more than one', async () => {
+    const detail = {
+      message: 'This question mentions more than one condition — pick one.',
+      matched: ['type 2 diabetes', 'heart failure'],
+      topics: ['glioblastoma', 'type 2 diabetes', 'heart failure', 'sepsis'],
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail }), { status: 422 })))
+    render(<QuestionForm onAsked={vi.fn()} />)
+    await userEvent.type(screen.getByLabelText('Treatment question'), 'Diabetes with heart failure?')
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }))
+
+    expect(await screen.findByRole('button', { name: 'heart failure' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'type 2 diabetes' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'sepsis' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'glioblastoma' })).not.toBeInTheDocument()
+  })
+
   it('sends a follow-up with its parent id and no filter row', async () => {
     const fetchMock = mockCreated('child')
     render(<QuestionForm parentId="parent" onAsked={vi.fn()} />)

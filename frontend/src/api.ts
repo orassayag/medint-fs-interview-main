@@ -162,7 +162,8 @@ export async function askQuestion(question: string, options: AskOptions = {}): P
   if (response.status === 422) {
     const detail = await detailOf(response)
     if (typeof detail === 'object' && detail !== null && 'topics' in detail && 'message' in detail) {
-      throw new TopicRequiredError(String(detail.message), detail.topics as Topic[])
+      const matched = 'matched' in detail ? (detail.matched as Topic[]) : []
+      throw new TopicRequiredError(String(detail.message), matched.length > 0 ? matched : (detail.topics as Topic[]))
     }
     throw new ApiError('Please write a question of at least 3 characters.', 422)
   }
