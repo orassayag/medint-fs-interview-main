@@ -1,6 +1,7 @@
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.models import Study
+from app import answers
+from app.models import Filters, Study
 from app.studies import (
     EXTRACT_MAX_CHARS,
     ensure_article_indexes,
@@ -9,7 +10,7 @@ from app.studies import (
     rank_studies,
     search_studies,
 )
-from tests.conftest import article
+from tests.conftest import FakeSummarizer, FakeTrials, article
 
 
 def test_extract_keeps_results_then_conclusion_for_structured_abstract() -> None:
@@ -109,3 +110,42 @@ async def test_query_excludes_retracted_papers(db: AsyncDatabase) -> None:
     await ensure_article_indexes(db)
     studies = await search_studies(db, "glioblastoma", "Does temozolomide improve survival?")
     assert [study.pmid for study in studies] == ["3"]
+
+
+async def test_year_range_and_study_type_filters_are_applied(db: AsyncDatabase) -> None:
+    await db["articles"].insert_many(
+        [
+            article("old-rct", "Temozolomide survival trial early", year=2010, pub_types="Randomized Controlled Trial"),
+            article("new-rct", "Temozolomide survival trial recent", year=2018, pub_types="Randomized Controlled Trial"),
+            article("both", "Temozolomide survival pooled", year=2020, pub_types="Meta-Analysis|Randomized Controlled Trial"),
+            article("phase2", "Temozolomide survival phase", year=2019, pub_types="Clinical Trial, Phase II"),
+            article("review", "Temozolomide survival review", year=2021, pub_types="Review"),
+            article("late", "Temozolomide survival trial latest", year=2025, pub_types="Randomized Controlled Trial"),
+        ]
+    )
+    await ensure_article_indexes(db)
+    filters = Filters(year_from=2015, year_to=2024, study_types=["Randomized controlled trial"])
+    studies = await search_studies(db, "glioblastoma", "Does temozolomide improve survival?", filters)
+    assert sorted(study.pmid for study in studies) == ["both", "new-rct"]
+    assert {study.study_type for study in studies} == {"Randomized controlled trial"}
+
+
+def test_clinical_trial_filter_does_not_match_phase_labels_by_prefix() -> None:
+    studies = rank_studies(
+        [_candidate("1", "Phase", 1.0, "Clinical Trial, Phase II")], study_types=["Clinical trial"]
+    )
+    assert studies[0].study_type == "Clinical trial"
+
+
+async def test_filter_with_no_matches_gives_empty_and_no_claude_call(db: AsyncDatabase) -> None:
+    await db["articles"].insert_one(article("1", "Temozolomide survival trial", year=2001))
+    await ensure_article_indexes(db)
+    object_id = await answers.create_answer(
+        db, "Does temozolomide improve survival?", "glioblastoma", Filters(year_from=2020)
+    )
+    summarizer = FakeSummarizer()
+    await answers.build_answer(db, summarizer, FakeTrials(), object_id)
+    answer = await answers.get_answer(db, str(object_id))
+    assert answer is not None
+    assert (answer.studies.status, answer.bottom_line.status, answer.trials.status) == ("empty", "empty", "ready")
+    assert summarizer.calls == []

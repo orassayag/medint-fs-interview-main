@@ -8,7 +8,8 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
-MAX_PROMPT_CHARS = 12_000
+MAX_PROMPT_CHARS = 14_000
+PARENT_BOTTOM_LINE_MAX_CHARS = 800
 MAX_OUTPUT_TOKENS = 1024
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -25,7 +26,9 @@ Cite every claim with the paper number in square brackets, one number per bracke
 Say plainly when the evidence is mixed, weak, old, or from a narrow population.
 Set answers_question to false when none of the papers actually address the question asked;
 in that case leave bottom_line empty and cited empty.
-List in cited every paper number you referenced."""
+List in cited every paper number you referenced.
+When earlier turns of the conversation are given, answer the latest question in their light;
+the earlier bottom line is background only — never cite it, cite only the numbered papers."""
 
 
 class Paper(BaseModel):
@@ -34,6 +37,12 @@ class Paper(BaseModel):
     year: int | None
     study_type: str
     extract: str
+
+
+class ThreadContext(BaseModel):
+    first_question: str
+    parent_question: str
+    parent_bottom_line: str
 
 
 class ClaudeOutput(BaseModel):
@@ -75,13 +84,25 @@ class ClaudeSummarizer:
         return response.parsed_output
 
 
-def build_prompt(question: str, papers: list[Paper]) -> str:
+def _context_block(context: ThreadContext) -> str:
+    # The parent's [n] markers point at the parent's papers, not these ones.
+    earlier = re.sub(r"\s*\[\d+(?:\s*[,;]\s*\d+)*\]", "", context.parent_bottom_line).strip()
+    earlier = earlier[:PARENT_BOTTOM_LINE_MAX_CHARS] or "(none)"
+    lines = ["Earlier in this conversation:", f"First question: {context.first_question}"]
+    if context.parent_question != context.first_question:
+        lines.append(f"Previous question: {context.parent_question}")
+    lines.append(f"Previous bottom line: {earlier}")
+    return "\n".join(lines) + "\n\nLatest question"
+
+
+def build_prompt(question: str, papers: list[Paper], context: ThreadContext | None = None) -> str:
     blocks = [
         f"[{paper.ref}] {paper.title} ({paper.year or 'year unknown'}; {paper.study_type})\n"
         f"{paper.extract or '(no abstract)'}"
         for paper in papers
     ]
-    return f"Question: {question}\n\nPapers:\n\n" + "\n\n".join(blocks)
+    label = _context_block(context) if context else "Question"
+    return f"{label}: {question}\n\nPapers:\n\n" + "\n\n".join(blocks)
 
 
 _CITATION_GROUP = re.compile(r"\[(\d+(?:\s*[,;]\s*\d+)*)\]")
@@ -105,10 +126,10 @@ def check_citations(text: str, claimed: list[int], valid_refs: set[int]) -> tupl
 
 
 async def write_bottom_line(
-    summarizer: Summarizer, question: str, papers: list[Paper]
+    summarizer: Summarizer, question: str, papers: list[Paper], context: ThreadContext | None = None
 ) -> BottomLineResult:
     try:
-        output = await summarizer.complete(SYSTEM_PROMPT, build_prompt(question, papers))
+        output = await summarizer.complete(SYSTEM_PROMPT, build_prompt(question, papers, context))
     except Exception:
         logger.exception("bottom line generation failed", extra={"papers": len(papers)})
         return BottomLineResult(status="failed", error=FAILED_MESSAGE)

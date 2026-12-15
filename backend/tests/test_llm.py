@@ -4,6 +4,7 @@ from app.llm import (
     SYSTEM_PROMPT,
     ClaudeOutput,
     Paper,
+    ThreadContext,
     build_prompt,
     check_citations,
     write_bottom_line,
@@ -60,3 +61,30 @@ async def test_api_error_marks_failed() -> None:
     result = await write_bottom_line(FakeSummarizer(error=RuntimeError("401")), "Q?", _papers())
     assert result.status == "failed"
     assert result.error
+
+
+async def test_follow_up_prompt_carries_thread_context_but_not_parent_papers() -> None:
+    context = ThreadContext(
+        first_question="Does temozolomide help in glioblastoma?",
+        parent_question="What about patients over 70?",
+        parent_bottom_line="Older patients also gained survival [2][5].",
+    )
+    summarizer = FakeSummarizer()
+    await write_bottom_line(summarizer, "And the side effects?", _papers(), context)
+    prompt = summarizer.calls[0][1]
+    assert "First question: Does temozolomide help in glioblastoma?" in prompt
+    assert "Previous question: What about patients over 70?" in prompt
+    assert "Previous bottom line: Older patients also gained survival." in prompt
+    assert "Latest question: And the side effects?" in prompt
+    assert "[5]" not in prompt
+    assert prompt.count("Paper ") == 3
+
+
+def test_follow_up_prompt_with_maximal_context_stays_under_cap() -> None:
+    papers = [
+        Paper(ref=ref, title="T" * 250, year=2020, study_type="Randomized controlled trial", extract="x" * EXTRACT_MAX_CHARS)
+        for ref in range(1, 9)
+    ]
+    context = ThreadContext(first_question="a" * 500, parent_question="b" * 500, parent_bottom_line="c" * 5000)
+    prompt = build_prompt("q" * 500, papers, context)
+    assert len(prompt) + len(SYSTEM_PROMPT) < MAX_PROMPT_CHARS

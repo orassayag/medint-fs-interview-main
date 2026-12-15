@@ -2,13 +2,17 @@ import { BookOpen, ExternalLink } from 'lucide-react'
 import type { StudiesBlock } from '../api.ts'
 import { Card, Failed, Muted, RefBadge, Skeleton } from './Card.tsx'
 
-type Props = { block: StudiesBlock; onRetry: () => Promise<void> }
+type Props = { block: StudiesBlock; isFiltered?: boolean; onRetry: () => Promise<void> }
 
-export function StudiesCard({ block, onRetry }: Props) {
+export function StudiesCard({ block, isFiltered = false, onRetry }: Props) {
   return (
     <Card title="Studies" icon={<BookOpen aria-hidden className="size-4" />}>
       {block.status === 'pending' && <Skeleton label="Finding studies" lines={5} />}
-      {block.status === 'empty' && <Muted>No papers in the library match this question.</Muted>}
+      {block.status === 'empty' && (
+        <Muted>
+          {isFiltered ? 'No papers match these filters.' : 'No papers in the library match this question.'}
+        </Muted>
+      )}
       {block.status === 'failed' && (
         <Failed message={block.error ?? 'The studies could not be loaded.'} onRetry={onRetry} />
       )}

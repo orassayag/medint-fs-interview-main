@@ -3,7 +3,30 @@ export type Topic = (typeof TOPICS)[number]
 
 export type BlockStatus = 'pending' | 'ready' | 'failed' | 'empty'
 export type BottomLineStatus = BlockStatus | 'insufficient'
-export type RetryBlock = 'studies' | 'bottom_line'
+export type RetryBlock = 'studies' | 'bottom_line' | 'trials'
+export type OverallStatus = 'pending' | 'ready' | 'failed'
+
+export const STUDY_TYPES = [
+  'Meta-analysis',
+  'Systematic review',
+  'Randomized controlled trial',
+  'Guideline',
+  'Clinical trial',
+  'Review',
+  'Observational study',
+  'Case report',
+] as const
+export type StudyType = (typeof STUDY_TYPES)[number]
+
+export type Filters = {
+  year_from: number | null
+  year_to: number | null
+  study_types: StudyType[]
+}
+
+export const NO_FILTERS: Filters = { year_from: null, year_to: null, study_types: [] }
+
+export const TRIALS_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 export type Study = {
   ref: number
@@ -30,9 +53,23 @@ export type BottomLineBlock = {
   updated_at: string
 }
 
+export type Trial = {
+  nct_id: string
+  title: string
+  status: string
+  phases: string[]
+  conditions: string[]
+  interventions: string[]
+  countries: string[]
+  enrollment: number | null
+  start_date: string | null
+  summary: string
+  url: string
+}
+
 export type TrialsBlock = {
   status: BlockStatus
-  items: Record<string, unknown>[]
+  items: Trial[]
   stale: boolean
   fetched_at: string | null
   attempts: number
@@ -40,15 +77,37 @@ export type TrialsBlock = {
   updated_at: string
 }
 
+export type ThreadEntry = {
+  id: string
+  question: string
+  created_at: string
+  bottom_line: string
+}
+
 export type Answer = {
   id: string
   question: string
   topic: Topic
+  filters: Filters
+  parent_id: string | null
+  root_id: string | null
   created_at: string
   studies: StudiesBlock
   bottom_line: BottomLineBlock
   trials: TrialsBlock
+  thread: ThreadEntry[]
 }
+
+export type HistoryItem = {
+  id: string
+  question: string
+  topic: Topic
+  created_at: string
+  status: OverallStatus
+  is_follow_up: boolean
+}
+
+export type AskOptions = { topic?: Topic; filters?: Filters; parentId?: string }
 
 export class TopicRequiredError extends Error {
   readonly topics: Topic[]
@@ -84,11 +143,21 @@ async function failWith(response: Response, fallback: string): Promise<never> {
   throw new ApiError(typeof detail === 'string' ? detail : fallback, response.status)
 }
 
-export async function askQuestion(question: string, topic?: Topic): Promise<string> {
+export function hasFilters(filters: Filters): boolean {
+  return filters.year_from !== null || filters.year_to !== null || filters.study_types.length > 0
+}
+
+export async function askQuestion(question: string, options: AskOptions = {}): Promise<string> {
+  const { topic, filters, parentId } = options
   const response = await fetch('/api/questions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(topic ? { question, topic } : { question }),
+    body: JSON.stringify({
+      question,
+      ...(topic && { topic }),
+      ...(filters && hasFilters(filters) && { filters }),
+      ...(parentId && { parent_id: parentId }),
+    }),
   })
   if (response.status === 422) {
     const detail = await detailOf(response)
@@ -117,6 +186,18 @@ export async function retryBlock(id: string, block: RetryBlock): Promise<void> {
   if (!response.ok && response.status !== 409) {
     return failWith(response, 'Could not retry.')
   }
+}
+
+export async function listHistory(limit = 20): Promise<HistoryItem[]> {
+  const response = await fetch(`/api/questions?limit=${limit}`)
+  if (!response.ok) return failWith(response, 'Could not load the history.')
+  return (await response.json()) as HistoryItem[]
+}
+
+export function needsTrialsRefresh(trials: TrialsBlock, now: number = Date.now()): boolean {
+  if (trials.status === 'pending') return false
+  if (trials.status === 'failed' || trials.fetched_at === null) return true
+  return now - new Date(trials.fetched_at).getTime() > TRIALS_MAX_AGE_MS
 }
 
 export function isTerminal(answer: Answer): boolean {

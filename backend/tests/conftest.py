@@ -1,5 +1,7 @@
+import asyncio
 import os
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -8,6 +10,8 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import PyMongoError
 
 from app.llm import ClaudeOutput
+from app.models import Trial
+from app.trials import TrialsResult
 
 TEST_DB = "medint_test"
 
@@ -54,3 +58,21 @@ class FakeSummarizer:
         if self.error is not None:
             raise self.error
         return self.output
+
+
+class FakeTrials:
+    def __init__(self, result: TrialsResult | None = None, delay: float = 0.0) -> None:
+        self.result = result or TrialsResult(
+            status="ready", items=[trial("NCT1", "Temozolomide trial")], fetched_at=datetime.now(UTC), attempts=1
+        )
+        self.delay = delay
+        self.calls: list[tuple[str, str]] = []
+
+    async def get(self, db: AsyncDatabase, topic: str, question: str) -> TrialsResult:
+        self.calls.append((topic, question))
+        await asyncio.sleep(self.delay)
+        return self.result
+
+
+def trial(nct_id: str, title: str, **fields: Any) -> Trial:
+    return Trial(nct_id=nct_id, title=title, status=fields.pop("status", "RECRUITING"), **fields)

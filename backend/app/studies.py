@@ -5,7 +5,7 @@ from typing import Any
 from pymongo import ASCENDING, DESCENDING, TEXT
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.models import Study
+from app.models import Filters, Study
 
 CANDIDATE_LIMIT = 30
 STUDY_LIMIT = 8
@@ -57,9 +57,17 @@ async def ensure_article_indexes(db: AsyncDatabase) -> None:
     await articles.create_index([("topic", ASCENDING), ("year", DESCENDING)], name="topic_year")
 
 
-def classify_study(pub_types: str) -> tuple[str, float]:
+def classify_study(pub_types: str, only: Iterable[str] = ()) -> tuple[str, float]:
+    """Name the strongest study type in pub_types, restricted to `only` when given.
+
+    Restricting matters for filtered searches: a paper labelled both meta-analysis and RCT
+    must show as an RCT when the clinician asked for RCTs only.
+    """
+    allowed = set(only)
     labels = {label.strip() for label in (pub_types or "").split("|")}
     for name, matching_labels, boost in _STUDY_TYPES:
+        if allowed and name not in allowed:
+            continue
         if labels.intersection(matching_labels):
             return name, boost
     return "Other", 1.0
@@ -71,13 +79,31 @@ def search_terms(question: str) -> str:
     return " ".join(kept) or question
 
 
-def retrieval_query(topic: str, question: str) -> dict[str, Any]:
-    return {
+def _pub_type_pattern(study_types: Iterable[str]) -> re.Pattern[str]:
+    wanted = set(study_types)
+    pub_type_labels = [label for name, labels, _ in _STUDY_TYPES if name in wanted for label in labels]
+    alternatives = "|".join(re.escape(label) for label in pub_type_labels)
+    return re.compile(rf"(?:^|\|)\s*(?:{alternatives})\s*(?:\||$)")
+
+
+def retrieval_query(topic: str, question: str, filters: Filters | None = None) -> dict[str, Any]:
+    filters = filters or Filters()
+    query: dict[str, Any] = {
         "topic": topic,
         "$text": {"$search": search_terms(question)},
         "comments_corrections": {"$not": re.compile("RetractionIn")},
         "pub_types": {"$not": re.compile("Retracted Publication")},
     }
+    years: dict[str, int] = {}
+    if filters.year_from is not None:
+        years["$gte"] = filters.year_from
+    if filters.year_to is not None:
+        years["$lte"] = filters.year_to
+    if years:
+        query["year"] = years
+    if filters.study_types:
+        query["$and"] = [{"pub_types": _pub_type_pattern(filters.study_types)}]
+    return query
 
 
 def normalize_title(title: str) -> str:
@@ -94,10 +120,13 @@ def drop_duplicate_titles(docs: Iterable[ArticleDoc]) -> list[ArticleDoc]:
     return list(newest.values())
 
 
-def rank_studies(docs: Iterable[ArticleDoc], limit: int = STUDY_LIMIT) -> list[Study]:
+def rank_studies(
+    docs: Iterable[ArticleDoc], limit: int = STUDY_LIMIT, study_types: Iterable[str] = ()
+) -> list[Study]:
+    only = list(study_types)
     scored = []
     for doc in drop_duplicate_titles(docs):
-        study_type, boost = classify_study(doc.get("pub_types", ""))
+        study_type, boost = classify_study(doc.get("pub_types", ""), only)
         scored.append((float(doc.get("score", 0.0)) * boost, doc.get("year") or 0, doc, study_type))
     scored.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
     return [
@@ -166,18 +195,21 @@ def make_extract(abstract: str, limit: int = EXTRACT_MAX_CHARS) -> str:
     return " ".join(part for part in (results_part, conclusion_part) if part)
 
 
-async def search_studies(db: AsyncDatabase, topic: str, question: str) -> list[Study]:
+async def search_studies(
+    db: AsyncDatabase, topic: str, question: str, filters: Filters | None = None
+) -> list[Study]:
+    filters = filters or Filters()
     cursor = (
         db["articles"]
         .find(
-            retrieval_query(topic, question),
+            retrieval_query(topic, question, filters),
             {"score": {"$meta": "textScore"}, "pmid": 1, "title": 1, "year": 1,
              "journal": 1, "pub_types": 1},
         )
         .sort([("score", {"$meta": "textScore"})])
         .limit(CANDIDATE_LIMIT)
     )
-    return rank_studies(await cursor.to_list())
+    return rank_studies(await cursor.to_list(), study_types=filters.study_types)
 
 
 async def load_extracts(db: AsyncDatabase, pmids: list[str]) -> dict[str, str]:

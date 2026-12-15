@@ -12,4 +12,4 @@ Generated: 2026-12-15T10:41:27Z
 
 ## Stages
 - Stage 1: COMMITTED — Ask a question and get the bottom line and studies, even after leaving the page ⚠ large (~1600 LOC)
-- Stage 2: PLANNED — Clinical trials that survive a slow, failing service, plus history and returning + Narrow the papers and ask follow-ups ⚠ large (~1100 LOC)
+- Stage 2: COMMITTED — Clinical trials that survive a slow, failing service, plus history and returning + Narrow the papers and ask follow-ups ⚠ large (~1100 LOC)

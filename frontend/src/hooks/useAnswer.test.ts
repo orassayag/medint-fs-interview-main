@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Answer, BlockStatus, BottomLineStatus } from '../api.ts'
+import { NO_FILTERS, type Answer, type BlockStatus, type BottomLineStatus } from '../api.ts'
 import { POLL_INTERVAL_MS, useAnswer } from './useAnswer.ts'
 
 const NOW = '2026-12-15T10:00:00Z'
@@ -10,7 +10,11 @@ function answerWith(studies: BlockStatus, bottomLine: BottomLineStatus): Answer 
     id: 'a1',
     question: 'Q?',
     topic: 'sepsis',
+    filters: NO_FILTERS,
+    parent_id: null,
+    root_id: null,
     created_at: NOW,
+    thread: [],
     studies: { status: studies, items: [], error: null, updated_at: NOW },
     bottom_line: { status: bottomLine, text: '', cited: [], error: null, updated_at: NOW },
     trials: {
