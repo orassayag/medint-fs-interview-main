@@ -1941,3 +1941,250 @@ npm run test:e2e
 #### 🧑 Me
 
 i need to restart the docker or the front?
+
+#### 🤖 Claude
+
+You don't need to restart either one.
+
+- **Docker:** nothing in it changed. It just has to be running when you run the tests.
+- **Frontend dev server (:5173):** the fixes in `App.tsx` and `api.ts` hot-reload on their own. Vite also restarts itself when `vite.config.ts` changes, and it still points at :8000 by default.
+- **Backend (:8000):** no app code changed. I only added the new `e2e_server.py`.
+
+`npm run test:e2e` starts its own backend on :8001 and Vite on :5174, then stops them when it finishes, so it never touches your running servers. If the open browser tab doesn't show the fixes, refresh it.
+
+
+#### 🧑 Me
+
+commit all changes
+
+#### 🤖 Claude
+
+- → **Bash**: Review working tree and scan for secrets
+- → **Bash**: Check whether sk-ant- matches are real keys
+
+No secrets: both `sk-ant-` hits are just the literal text from the instructions. Committing in two parts: the code, then the docs/status files.
+
+- → **Bash**: Create the two commits with explicit staging
+
+All changes are committed on `feature/plan` and the working tree is clean. Nothing was pushed.
+
+- `test(e2e): add Playwright suite and fix two UI bugs it found` has the e2e suite, the two fixes and the `CLAUDE.md` update.
+- `chore: add run status files, project info docs and conversation log` has `.claude/status/*`, `docs/INFO.md`, `docs/spec/` and `CONVERSATION_LOG.md`.
+
+Your versioning hook also added `chore(version)` commits for v0.2.5 and v0.2.6 after them.
+
+Before committing I searched for API keys. The only `sk-ant-` matches are two places in `CONVERSATION_LOG.md` where the prefix itself is mentioned, not real keys.
+
+`CONVERSATION_LOG.md` is rebuilt after every turn, so it will show as modified again after this reply.
+
+
+#### 🧑 Me
+
+did you run the e2e alreay?
+
+#### 🤖 Claude
+
+Yes. The last full run, after both fixes and the mobile-width test, passed all 23 e2e tests in about 27 seconds.
+
+In the same run I also checked:
+- 23 frontend unit tests, which pass.
+- The frontend build (`tsc -b` and Vite) and oxlint, both clean.
+- 57 backend tests, which pass.
+- `ruff` and `mypy` on `e2e_server.py` and `app/`, both clean.
+
+To run it again yourself, from `frontend/` with docker compose up:
+```
+npm run test:e2e
+```
+
+
+#### 🧑 Me
+
+tell me which tests you included?
+
+#### 🤖 Claude
+
+The suite has 23 tests in five files under `frontend/e2e/`.
+
+**`askQuestion.spec.ts`** (7 tests)
+1. Answers a question with the three blocks in order (bottom line, studies, trials). Checks the citation badges, that the made-up `[99]` citation is removed, the "Cited" tags, the PubMed links, that only recruiting trials appear, and "Show all 7 trials".
+2. Shows each block as soon as it's ready, without waiting for slow ones.
+3. Asks which condition when the question names none, then answers after one is picked.
+4. Asks which condition when the question names more than one, offering only those conditions.
+5. Keeps Ask disabled until the question is at least 3 characters.
+6. Tells the clinician when Claude finds the papers off-topic.
+7. Shows a clear message for a link to an answer that doesn't exist.
+
+**`failuresAndRetry.spec.ts`** (5 tests)
+8. A trials outage fails only the trials block (3 attempts, no automatic extra retry), and Retry recovers it.
+9. A Claude outage fails only the bottom line, and Retry recovers it and marks the cited studies.
+10. While the trials service is down, the last fetched trials are shown with a warning that they may be out of date.
+11. Trials fetched in the last 24 hours are reused without calling the trials service.
+12. No recruiting trials is shown as an empty result, not an error.
+
+**`historyAndReturn.spec.ts`** (5 tests)
+13. Coming back to an answer shows the stored version, with no new Claude or trials call.
+14. Leaving before the answer is ready still lets it finish for the return visit.
+15. Reopening an answer whose trials failed refreshes them automatically.
+16. History lists past questions newest first, highlights the current one, opens items, and the browser Back button works.
+17. History marks an answer with a failed block as "Partial".
+
+**`followUpAndFilters.spec.ts`** (5 tests)
+18. A follow-up builds on the earlier question: the prompt Claude gets includes the first question and the earlier bottom line with its citation numbers removed, the conversation is shown, history marks it as a follow-up, and the earlier question can be opened from the conversation.
+19. Year and study-type filters narrow the studies, and each listed study is checked to match.
+20. Filters that match nothing say so, with no Claude call.
+21. A "from" year after the "to" year blocks sending.
+22. A follow-up keeps the first question's filters.
+
+**`layout.spec.ts`** (1 test)
+23. An answer fits a 375px phone screen without sideways scrolling.
+
+
+## Session 20 — 2026-12-15 11:47 UTC
+
+- **Tool**: Claude Code (claude-opus-5-5)
+- **What it was for**: 'docs/INFO.md' - I need you to create a shorter version of this - creat…
+
+#### 🧑 Me
+
+'docs/INFO.md' - I need you to create a shorter version of this - create INFO_short.md  - The flow need to be in general, it's too detailed.
+The presentation part is 20 minutes, i need only the important parts -
+
+#### 🤖 Claude
+
+- → **Read**: docs/INFO.md
+- → **Write**: docs/INFO_short.md
+
+I created `docs/INFO_short.md`. It's about 150 lines, down from about 800.
+
+**What it keeps:**
+- The problem in one minute.
+- The main idea: the answer is built on the server and saved in one MongoDB document, and each block has its own status.
+- The main diagram, plus a short flow of 5 steps with one line each.
+- One table of the key decisions and why they were made.
+- What happens when each part breaks.
+- The tech stack in brief.
+- What I'd improve with more time.
+- 6 questions you're very likely to be asked.
+
+**What I cut:** the API section, the database field-by-field tables, the Python questions section, and the per-step line references. They're all still in the full `docs/INFO.md`.
+
+I also left out two claims from the full version that are now out of date: the test counts, and the line saying there's no end-to-end browser test. The repo now has a Playwright suite, so `docs/INFO.md` section 9 still needs fixing.
+
+
+#### 🧑 Me
+
+Now it's too short. we need details, the flow needs to be basic, not 8 sub steps for each step, and restore the important parts
+
+#### 🤖 Claude
+
+- → **Write**: docs/INFO_short.md
+
+I rewrote `docs/INFO_short.md` at about 300 lines, roughly a third of the full version.
+
+**The flow:** each of the 5 stages now has 4–6 plain bullets for what happens, a short "why" with the key numbers (900 characters, 30 → 8 studies, 20s × 3 tries, 70s cap, 24-hour cache), and 2–3 interviewer questions. There are no more numbered sub-steps or file:line references.
+
+**Restored, in shorter form:**
+- The core rule and the key terms.
+- The main diagram.
+- The table of what breaks and how it scales.
+- The stack table.
+- The API table.
+- A data-model summary: one table of the collections plus the design decisions worth defending.
+- The popular interviewer questions.
+- The "what I'd do with more time" list.
+
+**Still left out:** the Python nuances section (section 8 of `docs/INFO.md`) and the field-by-field tables for each collection. If you want the Python section back, I can add a condensed version with about 5 key points.
+
+The stack table now lists Playwright, and I removed the "no end-to-end test" claim, since the repo now has a Playwright suite.
+
+
+## Session 21 — 2026-12-15 11:59 UTC
+
+- **Tool**: Claude Code (claude-opus-5-5)
+- **What it was for**: Tell me how to test the ui with all the features
+
+#### 🧑 Me
+
+Tell me how to test the ui with all the features
+
+#### 🧑 Me
+
+Tell me how to test the ui with all - each test with different example of feature
+
+#### 🤖 Claude
+
+- → **Bash**: List project files and read info doc
+- → **Bash**: List components, e2e tests, routes, topic keywords
+- → **Bash**: Extract UI labels and topic keywords
+- → **Bash**: Read topic regexes and UI strings for retry/filters
+- → **Bash**: Get compose service names and trials cache TTL
+
+Below is a manual UI test plan with one example per feature. It's built from the routes, components and e2e specs in the repo. I haven't run these steps myself this session.
+
+## Setup
+
+```bash
+docker compose up -d
+cd backend && source .venv/bin/activate
+uvicorn app.main:app --reload
+```
+```bash
+cd frontend && npm run dev
+```
+Open http://localhost:5173. Each question that reaches Claude costs real API money (shared $50 cap), so keep the run short.
+
+## Manual tests
+
+| # | Feature | Steps / example input | Expected |
+|---|---|---|---|
+| 1 | Happy path, block order | `What is the best first-line treatment for glioblastoma?` | Order is always Bottom line → Studies → Clinical trials. The bottom line has `[n]` citations that jump to the matching study. |
+| 2 | Blocks show as each one is ready | `Do SGLT2 inhibitors reduce mortality in heart failure?` | Studies appear in about 1s and the bottom line a few seconds later. Trials keep showing "Finding recruiting trials" for 4–15s without holding up the other two blocks. |
+| 3 | Condition detection by abbreviation | `Is metformin still first-line for T2DM?` | Detected as type 2 diabetes, no condition picker shown. |
+| 4 | No condition named | `What is the best antibiotic duration?` | Condition picker buttons appear. Pick **sepsis** and the answer loads. |
+| 5 | More than one condition named | `Treating septic shock in a patient with heart failure` | Picker appears and asks you to choose one. |
+| 6 | Type 1 diabetes excluded | `Insulin pump vs injections in type 1 diabetes` | Not treated as type 2 diabetes, so the picker appears. |
+| 7 | Minimum length | Type `ab` | Ask stays disabled until there are 3 or more characters. |
+| 8 | Off-topic papers | `Does sepsis respond to music therapy in astronauts?` | Bottom line says the papers don't answer the question (`insufficient`). Studies still show. |
+| 9 | Year filter | `Vasopressin in septic shock`, From 2015, To 2020 | Every study year is between 2015 and 2020. A "Filtered to: 2015–2020" chip shows on the answer. |
+| 10 | Study-type filter | `Temozolomide for glioblastoma` + select RCT only | Only RCT studies are listed, and the chip shows the type. |
+| 11 | Filters that match nothing | `Sepsis fluids`, From 1980, To 1981 + Meta-analysis | Studies says nothing matched. No error shown and no Claude call made. |
+| 12 | Invalid year range | From 2022, To 2010 | Sending is blocked and the form shows a validation message. |
+| 13 | Follow-up | After #10, ask `What about in patients over 70?` | Shown as a conversation thread. Condition and filters are inherited from the first question, and studies still relate to temozolomide. |
+| 14 | Third-level follow-up | Then `And the dosing?` | Stays on topic, because the search uses the first and latest questions. |
+| 15 | Leaving and coming back | Ask `Beta blockers in HFpEF?`, close the tab right away, wait about 30s, then reopen the history item or URL | The full answer is there. Work finished on the server after you left. |
+| 16 | Return visit, no new Claude call | Refresh the page from #1 | Shows instantly with the same bottom line text, not regenerated. |
+| 17 | Shared link | Copy the answer URL into a private window | Same answer appears. |
+| 18 | Unknown link | Change the URL id to `000000000000000000000000` | A clear "not found" message, not a spinner. |
+| 19 | History | Look at the history sidebar | Newest first, follow-ups shown with ↳, and clicking an entry opens it. |
+| 20 | Trials outage + Retry | `docker compose stop trials`, then ask `Corticosteroids in sepsis?` | Only the trials block fails, with a Retry button. History marks the answer **Partial**. Then `docker compose start trials` and click Retry: trials load. |
+| 21 | Stale trials shown | With trials cached from an earlier sepsis question, stop trials and ask again about sepsis | If the cache is under 24h old, trials load from it and the registry isn't called. If it's older, the last known trials show marked stale. |
+| 22 | Trials refreshed on reopen | Reopen the Partial answer from #20 after trials are back up | Trials refresh on their own. |
+| 23 | Claude outage + Retry | Set a bad `ANTHROPIC_API_KEY` in `.env`, restart uvicorn, ask a question | Only the bottom line fails. Studies and trials are fine. Restore the key, restart, click Retry and the bottom line appears. |
+| 24 | Server crash mid-answer | Ask a question, then kill uvicorn within 1s and restart it | Blocks that were stuck show **failed + Retry**, not a spinner that never ends. |
+| 25 | Double submit | Double-click Ask quickly | The button locks after the first click. |
+| 26 | Mobile layout | DevTools → 375px width, open any answer | No sideways scrolling. |
+| 27 | Retraction exclusion | Inspect studies in any answer | No retracted papers. You can cross-check `comments_corrections` in Mongo Express at :8081. |
+
+The trials service also fails on its own (25% return 503, 10% hang about 90s). A few repeated questions will usually hit #20 without stopping it.
+
+## Automated equivalent (no API spend)
+
+```bash
+cd frontend
+npm run test:e2e:install   # first time only
+npm run test:e2e
+```
+The Playwright specs in `frontend/e2e/` cover rows 1–5, 7–9, 11–13, 15–16, 18–20, 22–23 and 26, with Claude and trials faked. Rows 6, 10, 14, 17, 21, 24, 25 and 27 are manual only.
+
+
+#### 🧑 Me
+
+explain about the backend
+
+#### 🤖 Claude
+
+- → **Bash**: List backend files and read main.py
+- → **Bash**: Read answers and trials modules
+- → **Bash**: Read studies and llm modules
+- → **Bash**: Check usage of prompt cap and model setting
