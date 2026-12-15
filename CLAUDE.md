@@ -52,3 +52,10 @@ Uncleaned PubMed export — read real rows before designing. See `data/README.md
 - `comments_corrections` uses `type:pmid` and can flag retractions/errata.
 - Fields are often missing; older records are thinner; labels can be wrong.
 - Years span 1980–2026.
+
+## Conversation log (submission requirement — keep it current)
+
+`CONVERSATION_LOG.md` is **generated, never hand-edited**: `scripts/export_conversation_log.py` rebuilds it from every Claude Code transcript of this project (`~/.claude/projects/<this-repo>/`, subagent briefs and reports included). Your messages and Claude's prose are kept word for word, each tool call becomes one line, tool output is left out, and API keys and absolute paths are scrubbed.
+- A **Stop hook** in `.claude/settings.json` re-runs it after every turn, so it survives `/clear` and restarts. If the log looks stale, run `python3 -I scripts/export_conversation_log.py` by hand.
+- Before submitting: regenerate, then search for `sk-ant-` to confirm no key slipped through.
+- To change the intro or format, edit the script (`INTRO`, `render_session`), not the log.
