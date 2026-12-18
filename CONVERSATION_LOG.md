@@ -2188,3 +2188,462 @@ explain about the backend
 - → **Bash**: Read answers and trials modules
 - → **Bash**: Read studies and llm modules
 - → **Bash**: Check usage of prompt cap and model setting
+
+# How the backend works
+
+A FastAPI app in `backend/app/`, about 1,200 lines across 7 modules. The core idea: **the server builds the answer in the background and stores it as one MongoDB document. The browser only polls and displays that document.**
+
+## Modules
+
+| File | Role |
+|---|---|
+| `main.py` | Startup (`lifespan`) and the 5 routes |
+| `answers.py` | Creates the answer document, runs each block, handles retries and crash recovery |
+| `studies.py` | Text search over `articles`, re-ranking, and the short extracts sent to Claude |
+| `llm.py` | Claude prompt, structured output, citation checking |
+| `trials.py` | Hardened client for the unreliable trials service, plus a 24h cache |
+| `topics.py` | Regex detection of which of the four conditions the question is about |
+| `models.py` / `config.py` | Pydantic schemas and settings loaded from `.env` |
+
+## Startup (`main.py:25`)
+1. Opens the Mongo client and builds the Claude client (`max_retries=1`) and the trials service.
+2. Creates indexes: a weighted text index on articles, a year index, and indexes on `answers.created_at` and `root_id`.
+3. Runs `recover_interrupted`: any block still `pending` after a crash or restart becomes `failed` with a Retry option, so the UI never spins forever.
+
+## Routes
+
+| Route | Behaviour |
+|---|---|
+| `GET /api/health` | Article count and whether the Claude key is set |
+| `POST /api/questions` | Validates, works out the condition, inserts a doc with 3 `pending` blocks, starts a background task, returns **201 + id** right away |
+| `GET /api/questions` | History list (newest first), with a combined status: `pending` / `failed` (shown as "Partial") / `ready` |
+| `GET /api/questions/{id}` | The full answer, plus the thread if it's part of a follow-up chain |
+| `POST /api/questions/{id}/retry` | Locks the block atomically (409 if it's already rebuilding), then reruns it in the background |
+
+**Condition detection** (`main.py:83`): exactly one regex match is required. No match or several matches return a 422, and the UI shows a condition picker. Type 1 diabetes is excluded. A follow-up inherits its condition and filters from the parent question.
+
+## Background pipeline (`answers.py:269`)
+
+```
+build_answer = gather(
+    studies → bottom_line,   # bottom line needs the studies first
+    trials                   # runs in parallel, never blocks the other two
+)
+```
+- Each block writes its own sub-document (`status`, `items`/`text`, `error`, `updated_at`) as soon as it's done. That's why the UI can show blocks one at a time.
+- Background tasks are kept in a module-level set (`_running`), so Python doesn't garbage-collect a half-built answer.
+- Retrying studies also reruns the bottom line, since the bottom line depends on them (`RETRY_CLAIMS`).
+
+## Studies (`studies.py`)
+1. **Query:** limited to the condition, MongoDB `$text` search with filler words removed, retracted papers excluded, plus the optional year and study-type filters.
+2. **Index weights:** title 10, MeSH terms 5, abstract 1.
+3. **Ranking:** the top 30 by text score. Duplicate titles are removed (newest kept). Scores are boosted by study type: meta-analysis and systematic review ×1.6, RCT ×1.4, guideline ×1.25, clinical trial ×1.1. The top **8** are kept, each with a fixed `ref` 1–8.
+4. **Follow-ups:** the search uses the first question + the latest one, because "and the dosing?" doesn't name a drug.
+5. **Extracts for Claude:** up to 900 characters per paper, taken from the abstract's RESULTS and CONCLUSIONS sections (or the end of the abstract if it has no sections). This keeps the prompt small for the $50 cap.
+
+## Bottom line (`llm.py`)
+- The system prompt tells Claude to use only the numbered extracts, write 2–4 sentences, and cite every claim as `[n]`.
+- The output is structured and parsed straight into a schema: `{answers_question, bottom_line, cited}`. No free text to parse.
+- **Citation check:** citations to papers that weren't in the list are removed from the text. If no valid citation is left, or `answers_question=false`, the status becomes `insufficient` with a fixed message, and no unsupported claim is shown.
+- **Follow-up context:** the first question, the previous question, and the previous bottom line (with its `[n]` markers removed, max 800 characters) are sent as background only.
+- Papers Claude cited are marked and moved to the top of the studies list.
+- No studies means the bottom line is `empty`, and Claude is never called.
+
+## Trials (`trials.py`)
+| Defence | Value |
+|---|---|
+| Timeout per attempt | 20s |
+| Retries | 3 attempts, waiting 1s and then 2s between them. Only 5xx errors and timeouts are retried |
+| Overall deadline | 70s, which cuts off the ~90s hangs |
+| Cache | `trials_cache`, one entry per condition, fresh for 24h |
+| Stale fallback | If the service is down, the cached trials are shown marked `stale`. With no cache, the block is `failed` |
+| One fetch per condition | Simultaneous requests for the same condition share one fetch (`_in_flight` + `asyncio.shield`) |
+| Filtering and ranking | Only `RECRUITING` trials are kept, malformed rows are skipped, and trials are ordered by how many words they share with the question |
+
+## Tests
+`backend/tests/` covers each module (`test_answers.py`, `test_studies.py`, `test_llm.py`, `test_trials.py`, `test_topics.py`) against a real MongoDB database, `medint_test`. Claude and the trials service are faked. One test checks that the prompt stays under `MAX_PROMPT_CHARS` (14k).
+
+## Weak points worth knowing
+- **Budget:** the default `claude_model` is `claude-opus-5-5` (`config.py:16`), the most expensive tier, in an app with a $50 shared cap. A cheaper model (Sonnet or Haiku) would likely be enough for a 2–4 sentence summary.
+- **`MAX_PROMPT_CHARS` is only checked in tests.** Nothing in the app code enforces it.
+- **No double-submit protection on the server:** two identical POSTs create two answers. Only the locked button prevents it.
+- **Only one server process:** background tasks and the `_in_flight` sharing live in memory. With several workers they'd stop working properly.
+
+
+## Session 22 — 2026-12-15 13:48 UTC
+
+- **Tool**: Claude Code (claude-opus-5-5)
+- **What it was for**: I need from you 2 things: 1. Add a new folder here called "skills". It will inclaude all the skills i used here: <paste…
+
+#### 🧑 Me
+
+I need from you 2 things:
+1. Add a new folder here called "skills". It will inclaude all the skills i used here: 
+
+
+<pasted_content id="4a88">
+/start
+/interview-prep task-spec.md
+
+Answer qa.md, paste it into task-spec.md, then:
+
+/plan-from-spec task-spec.md
+/plan-review docs/plans/task-spec.md spec:task-spec.md --auto-accept
+/master docs/plans/task-spec.md --auto pr=off --max-steps=2 --minutes=90
+/info
+</pasted_content id="4a88">
+
+2. Once added, create a zip file of this entire project and put it on the downloads folder
+
+#### 🤖 Claude
+
+- → **Bash**
+- → **Bash**
+
+No symlinks or keys. Copying, then zipping.
+
+- → **Bash**: Copy skills into project and zip project to Downloads
+- → **Bash**: Copy skills into project and zip project to Downloads
+
+I added the `skills/` folder and zipped the project to `~/Downloads/medint-fs-interview-main.zip` (32 MB). It includes the git history.
+
+| Command | Skill copied into `skills/` |
+|---|---|
+| `/start` and `/plan-review` | `plan-review` (`/start` runs this skill) |
+| `/interview-prep` | `interview-prep` |
+| `/plan-from-spec` | `plan-from-spec` |
+| `/master` | `master` |
+| `/info` | `info` |
+
+- **Left out of the zip:** `node_modules`, `.venv`, `__pycache__`, `dist`, `.DS_Store` and `.env`, so your API key isn't in it.
+- **Safe to share:** I checked the copied skill files before copying: none contain API keys or symlinks.
+- **Missing pieces:** the skills call shared helpers in `~/.claude/skills/_lib/`, and `/master` also runs the `test` skill at the end. I didn't copy either, because you only listed the commands above. Without them, someone else can read these skills but can't run them as-is.
+- **Not committed:** `skills/` is a new, uncommitted folder on `feature/plan`.
+
+
+#### 🧑 Me
+
+Now write me here an replay email for Yuval's email with this task. Include expination about the project and the skills (not long, just explain about what each and where). I will attached the created Zip into this email.
+This is the original email:
+
+
+
+<pasted_content id="4a88">
+Hi Or,
+
+I’ve attached a zip with everything you need to start. Begin with README.md.
+
+Here’s the Api Key needed for the assigment: https://1time.io/v/#JKD3Xek6vSv7-67Fk3UogbPj
+It has a $50 limit, so there’s plenty of room to explore.
+Link can be opened once so make sure you copy it immediately. 
+
+Please send your work back by replying to that email. After that we’ll hop on a call for you to present your work and your development process.
+If anything is unclear, just give me a call.
+0545828051
+I'll be happy to help.
+
+Good luck, and have fun with it!
+Yuval
+</pasted_content id="4a88">
+
+#### 🤖 Claude
+
+- → **Bash**
+- → **Bash**
+- → **Bash**
+
+**Subject:** Re: Home assignment – my submission
+
+Hi Yuval,
+
+Thanks for the assignment, I enjoyed it. My work is in the attached zip. Start with `README.md`; the setup is unchanged (`docker compose up -d`, then the backend and frontend commands).
+
+**The project**
+
+A clinician picks a condition and asks a treatment question. The answer has three blocks, always in this order:
+
+1. **Bottom line:** a short summary written by Claude from the matching studies, with citations to them.
+2. **Studies:** the relevant papers from the 10,000 articles in MongoDB, with filters for year and study type.
+3. **Clinical trials:** recruiting trials from the trials service. This block loads on its own, with timeouts, retries and a fallback, so a slow or failing trials call never holds up the other two blocks.
+
+Each question and its answer are saved. A clinician who leaves and comes back the next day sees the stored answer, and can ask follow-up questions that build on the earlier ones. To keep API cost down, only short study excerpts are sent to Claude.
+
+Where things are:
+- `backend/app/`: the FastAPI app (studies search, Claude call, trials client, answers and history)
+- `frontend/src/`: the React and TypeScript UI
+- `docs/plans/plan.md`: the implementation plan
+- `DECISIONS.md`: the design decisions and the reasons for them
+- `docs/status/`: the stage-by-stage run log and a security review
+- `CONVERSATION_LOG.md`: the full AI session history
+
+Tests: backend with pytest, frontend unit tests with vitest, and an end-to-end suite with Playwright. The end-to-end tests fake Claude and the trials service, so running them costs nothing.
+
+**The skills (`skills/` folder)**
+
+I worked with my own Claude Code skills, so the process was repeatable rather than improvised. I included them so you can see the process:
+
+- **`plan-review`** (`/start`, `/plan-review`): `/start` sets up the project (git, `CLAUDE.md`, the docs folders, the decision log). `/plan-review` then checks the plan against the spec and fixes the gaps before any code is written.
+- **`interview-prep`** (`/interview-prep`): lists the open questions in the brief that only the interviewer could answer. I answered them myself and added the answers to the spec.
+- **`plan-from-spec`** (`/plan-from-spec`): turns the brief into a staged plan in which every requirement maps to a design item.
+- **`master`** (`/master`): carries out the plan one stage at a time, with a review step and a commit after each stage.
+- **`info`** (`/info`): writes a plain-language explanation of the system (flow, diagram, API, data model, likely interview questions) to prepare for the presentation.
+
+Looking forward to the call.
+
+Best,
+Or
+
+---
+
+Check before you send:
+- **`/info` output:** I couldn't find the document it writes (`docs/INFO.md`) in the repo. If you kept it, add its location to the email. If not, drop that bullet or describe it as preparation only.
+- **Zip contents:** the zip was made before this email. It contains `skills/` but not any changes made since then.
+
+
+## Session 23 — 2026-12-18 10:09 UTC
+
+- **Tool**: Claude Code (claude-opus-5-5)
+- **What it was for**: I didn't pass the code interview. I got an amazing feedback from the interviewer, and i want to prapare a plan.md docum…
+
+#### 🧑 Me
+
+I didn't pass the code interview. I got an amazing feedback from the interviewer, and i want to prapare a plan.md document (create it there on the docs) for the agentic-sdlc-factory skills to fix the things i had hardtime in the interview, it's a must, and you should do as much as you can to fix them. This is the email i got from the interviewer:
+
+
+
+<pasted_content id="11ef">
+None selected 
+
+Skip to content
+Using Gmail with screen readers
+17 of 12,316
+Your Full Stack Engineer application at Medint
+Inbox
+Summarize this email
+
+Tom Lev
+Wed, Dec 16, 2:50 PM (2 days ago)
+to me, Medint
+
+Hi Or,
+
+Thank you again for the time and effort you put into the home assignment yesterday, and for being so easy to talk to. As I mentioned on the phone, we've decided not to move forward with your application. I promised you written feedback, so here it is.
+
+What went well
+
+Your AI workflow was well organised: planning, review, a staged build and a security pass.
+You asked for end-to-end tests yourself, and they caught real UI bugs.
+The app worked end to end, and you followed both hard rules of the exercise.
+Why we're not moving forward
+
+Ownership of the code. In the presentation you couldn't explain your own code and had to search for most answers. For this role, being able to walk through and defend what you ship is essential.
+Design decisions. The build was a single --auto pipeline run, and every decision in the plan was auto-accepted. We were looking for your own judgement on the design and the trade-offs, and we couldn't see it. As Yuval mentioned at the kickoff, a smaller part that you fully owned would have counted for more than a complete build.
+Checking the work before presenting it. Some parts were described as done before they had really been checked. The phone layout passed its test, but on an actual phone screen the study titles were hard to read. The log also describes a step-by-step review, while most of the build ran on autopilot. A quick look at the real result yourself would have caught both, and that habit matters a lot to us.
+Database indexing. The pmid lookup has no index, so every answer scans all 10,000 papers. The agent flagged it and it was in your own plan notes, but it shipped unfixed and didn't come up in the presentation. The topic_year index is also never used, not even by year-filtered questions. In production, catching and owning decisions like this is core to the role.
+I know this isn't the answer you were hoping for, and I hope the feedback is useful. 
+
+Wishing you all the best.
+
+
+Best,
+Tom
+
+
+
+
+
+
+Tom Lev
+
+VP R&D
+
+
+
+
+</pasted_content id="11ef">
+
+#### 🤖 Claude
+
+I'll check the email's claims against the repo and look at how the skills work before writing anything.
+
+- → **Bash**: Survey repo, docs and history
+- → **Bash**: Find index and pmid usage in backend and docs
+- → **Bash**: List the skills factory layout and sync rules
+- → **Bash**: Read interview, design, test and verification skills
+- → **Bash**: Read run artifacts from the interview build
+- → **Bash**: Scan the conversation log for the run's key moments
+- → **Bash**: Read log intro and the plan-finalize and master start sessions
+- → **Bash**: Read stage review gates and the final report
+- → **Bash**: Read post-build sessions
+- → **Bash**: Read draft issues and plan decisions
+- → **Bash**: Check index code and the phone layout test
+- → **Bash**: Read the interview skills
+- → **Bash**: Read the verification skills
+- → **Bash**: Read the master skill and list references
+- → **Bash**: Commit timeline and late sessions
+- → **Bash**: Build a timeline of messages from the session transcripts
+- → **Bash**: Read interview-prep and interview-summary in full
+- → **Bash**: Read plan-finalize auto-accept logic and plan template
+- → **Bash**: Read master stage report and stage start procedures
+- → **Bash**: Read master commit procedure and task template
+- → **Bash**: Read design-defend, info and quality checklist
+- → **Bash**: Inspect the factory repo's docs, decisions and bank
+
+The transcripts show more than the email does. I'll check the remaining skill hooks and verify the index claim against the live database if it's running.
+
+- → **Bash**: Read signpost blocks shown during the run
+- → **Bash**: Find existing take-home and time-box handling
+- → **Bash**: Check for index review rules and Definition-of-Done checks
+- → **Bash**: Read the rest of the approval gate procedure
+- → **Bash**: Read the approve-half flow and master helpers
+- → **Bash**: Read plan-review structure and hook conventions
+- → **Bash**: Check Docker state, the phone test and the studies card markup
+
+Docker is up, so I can check both technical claims directly: the `pmid` scan and the phone layout. I'll start only Mongo, take a screenshot through a temporary spec, then clean both up.
+
+- → **Bash**: Start the project's MongoDB and check the e2e setup
+- → **Bash**: Read final-approve steps and review dimensions
+- → **Bash**: Read report template, plan-from-spec, evals and draft-skill conventions
+
+Starting only the existing MongoDB container, then running read-only explains and a phone screenshot.
+
+- → **Bash**: Start MongoDB and explain the two queries read-only
+- → **Bash**: Screenshot the studies card at 375px with a temporary spec, then remove it
+- → **Read**: /private/tmp/claude-501/s/005793048032/scratchpad/phone.png
+- → **Bash**: Capture the index numbers, stop MongoDB, view existing plan style
+
+The evidence is clear now. A few facts still need confirming before the plan relies on them.
+
+- → **Bash**: Confirm signpost gaps, e2e restriction and stage sizes
+- → **Write**: docs/plans/interview-readiness-plan.md
+- → **Bash**: Verify the plan's references, timings and clean working tree
+
+I wrote the plan, but didn't commit it: [`docs/plans/interview-readiness-plan.md`](docs/plans/interview-readiness-plan.md). I used a new name because `plan.md` there is the app's own plan.
+
+**What I checked**
+- **Index:** confirmed. The `pmid` lookup reads all 10,000 papers to return 8, and `topic_year` is never used. It only took 3 ms here, so it's a scaling problem you should have raised, not a slow page.
+- **Phone:** confirmed. At 375px, titles wrap to a word or two per line, and a label covers part of the title on 2 of 8 papers.
+- **Review:** you approved stage 1 (34 files) about 80 seconds after its report, and stage 2 (25 files) about 50 seconds after. All 8 plan fixes were auto-accepted.
+- **One thing Tom got wrong:** the build wasn't a single `--auto` run. `/master --auto` refused to start, and you ran two stages by hand. With approvals that fast, his point still holds.
+
+**What the plan builds**
+
+| Step | Fixes | Size |
+|---|---|---|
+| 1. Take-home mode that blocks `--auto` and similar shortcuts | Autopilot | M: guards in four skills |
+| 2. `/defend`: quizzes you on your code and blocks approval until you've done it | Ownership | L: new skill and approval gate |
+| 3. You choose and explain each design decision before seeing the AI's pick | Judgement | M: three skills change |
+| 4. A list of known problems, plus an index check for every query | Indexing | M: many callers |
+| 5. "Plan complete" only after you've looked at the real screens | Checking | S: mostly exists already |
+
+If you only build part of it, do steps 1 and 2 first.
+
+**What only you can do**
+- **Answer the five open questions in the plan before reviewing it.** I left "Your call, and why" blank on purpose.
+- **Fix the index and phone layout in this app by hand, without AI.** Then pass `/defend` on it without notes; that's the real test of whether this worked.
+
+**To run it:** the skills live outside this repo, so I didn't touch them. Copy the plan over:
+
+```
+cp docs/plans/interview-readiness-plan.md ~/Repos/agentic-sdlc-factory/docs/plans/
+```
+```
+cd ~/Repos/agentic-sdlc-factory
+```
+
+Then, in a new Claude session there:
+
+```
+/plan-review docs/plans/interview-readiness-plan.md
+```
+
+When it recommends `/plan-finalize --auto`, don't take it. Go through the fixes one by one.
+
+
+#### 🧑 Me
+
+In a 2.5 hours home task i don't have time for all the additions you added. I don't need blockers, i need something to improve, to make the code cleaner, to simpliy understand it, maybe comments in the /info to be more simple, or you have more suggestion. I finished the building of the project with --auto after 1 hour. Without it i would not make it on time
+
+#### 🤖 Claude
+
+You're right: that plan spent your time on gates. I'll rewrite it so `--auto` stays, nothing blocks, and the extra work runs by itself. First I'm checking what the skills already do here.
+
+- → **Bash**: Check the plan is unedited and what the skills already support
+- → **Bash**: Look at the info template and how readable the app code is
+- → **Bash**: Rewrite the plan without gates and check for name clashes
+
+I rewrote the plan with no blockers, quizzes or approvals, and `--auto` stays. It's down from 275 lines to 158: [`docs/plans/interview-readiness-plan.md`](docs/plans/interview-readiness-plan.md).
+
+Your build finished 64 minutes in, which left about 85 minutes. You don't need to build more slowly; you need code and notes that are easier to present from.
+
+It's now one flag, `--interview`, and everything runs by itself:
+
+| What | What you get | Size |
+|---|---|---|
+| `/master <plan> --auto --interview` | Simple code: one job per function, plain names, nothing clever. Each block gets a comment saying what it does and why | S: one flag and a short list |
+| The final pass that already runs | Also fixes missing or unused indexes and hard-to-read phone screens, then re-runs the tests | M: new checks in an existing pass |
+| `/info --interview` | A guide of about 250 lines instead of 794 | S: one new template |
+
+**The guide** has a one-minute intro, the flow in 5 steps, 5 decisions, weak points and 10 short Q&As. It also has a **code tour**: which file and line to open, and what to say there. That's aimed at the searching for answers Tom mentioned.
+
+**Two things I found that help you right away:**
+- **Comments:** `/master` already has `--comments=steps`, made for explaining code in interviews. You didn't use it because no next-step list mentions it. It works today.
+- **`--auto`:** it refused to start last time because the starter files weren't committed, so you ran the two stages by hand. The new flag commits them for you.
+
+The flag can't learn the code for you. Use some of those 85 minutes to go through the code tour out loud once.
+
+The guide will be in Hebrew unless you add `--lang=en`. Last time you translated it to English, so tell me if you want English as the default.
+
+
+#### 🧑 Me
+
+`/publish`
+
+#### 🤖 Claude
+
+Running the pre-flight checks first, without changing anything. `CONVERSATION_LOG.md` regenerates after every turn, so I also need to check whether it now contains the interviewer's email.
+
+- → **Bash**: Run publish pre-flight, secret and privacy checks read-only
+- → **Bash**: Measure the description and validate the topics
+- → **Bash**: Re-measure the edited description
+
+Nothing has been committed, pushed or created yet. I recommend making this repo **private**, or giving it a neutral name, because it's Medint's hiring assignment.
+
+## Check before you say yes
+- **It's Medint's material.** The repo includes their brief, their trials service and their 10,000-paper file (21 MB), and the folder name has "medint" in it. I found no rule against sharing it in the README, but publishing it could expose their interview task.
+- **I left two files uncommitted.** Normally `/publish` commits everything first.
+  - `CONVERSATION_LOG.md` now contains Tom's rejection email, because the log updates itself after every turn. The committed version doesn't have it. Don't commit the new one.
+  - `docs/plans/interview-readiness-plan.md` describes why you were rejected.
+- **The known problems are still in the code:** the missing `pmid` index, the unused `topic_year` index and the hard-to-read phone titles. Anyone looking at your GitHub would see them.
+- **Secrets:** I found no API keys in the current files, and no Anthropic keys in the history.
+
+## What would be published
+- **Mode:** create `medint-fs-interview-main` as a **new public repo**. The name comes from the folder.
+- **Branch:** `main`, fast-forwarded to `feature/plan` (`4b3c9c5`). The full commit history becomes visible, including the AI conversation log.
+- **Homepage:** `https://linkedin.com/in/orassayag`
+- **Protection:** a rule that blocks force-pushing or deleting `main`. GitHub may not allow this on a private repo with a free account.
+- **Description (350 characters):**
+
+> Clinical question answering app: a clinician asks a treatment question and gets a cited bottom line written by Claude, ranked PubMed studies and recruiting clinical trials. Built with React, TypeScript, FastAPI and MongoDB. Answers build in the background and are saved, with retries, trial caching, filters, follow-up questions and Playwright tests.
+
+- **Topics (20):** react, typescript, vite, tailwindcss, python, fastapi, pydantic, mongodb, pymongo, docker-compose, claude, anthropic, llm, full-text-search, pubmed, clinical-trials, healthcare, playwright, pytest, vitest
+
+## Your options
+1. **Private (recommended):** same name, visible only to you. You can make it public later.
+2. **Public with a neutral name**, such as `clinical-answer`. The brief and Medint's name would still be in the files and history.
+3. **Public as shown above.**
+
+Should I create `medint-fs-interview-main` as a private GitHub repo and push the committed work to it, leaving those two files out? Reply "yes" for that, or "2" or "3" for a public one.
+
+
+#### 🧑 Me
+
+yes, and it should not be private
+
+#### 🤖 Claude
+
+Going public under the folder name, with those two files left out. One last secret scan over the full history, then I'll move `main` forward.
+
+- → **Bash**: Scan full history, then fast-forward main to the feature branch
+- → **Bash**: Create the public GitHub repo and push main
+- → **Bash**: Set topics and branch protection, then verify the live repo
