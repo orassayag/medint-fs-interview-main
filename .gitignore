@@ -11,3 +11,4 @@ docs/pre-plans/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+CONVERSATION_LOG.md
